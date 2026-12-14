@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>手術室排程器 · 逐步示範</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;1,500&family=Noto+Serif+TC:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* === BASE === */
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:#faf9f7;color:#1a1a1a;font-family:'Noto Serif TC','Noto Serif CJK TC','Songti TC',serif;font-size:16px;line-height:1.6}
+.wrap{max-width:1180px;margin:0 auto;padding:28px 20px 60px}
+.rule{border-top:3px double #1a1a1a;margin-bottom:18px}
+.kick{font-family:'Cormorant Garamond',serif;font-style:italic;color:#c41e3a;font-size:22px;letter-spacing:1px}
+h1{font-size:34px;line-height:1.3;margin:2px 0 4px;font-weight:700}
+.sub{color:#555;font-size:14px;margin-bottom:22px}
+/* === LAYOUT === */
+.col{display:inline-block;vertical-align:top}
+.left{width:33%;padding-right:22px}
+.right{width:66%}
+@media (max-width:860px){.left,.right{width:100%;padding-right:0}}
+label{display:block;font-weight:700;margin:0 0 6px}
+.hint{color:#555;font-size:13px;margin:0 0 8px}
+textarea{width:100%;height:300px;font-family:Menlo,Consolas,monospace;font-size:14px;line-height:1.5;padding:10px;border:1px solid #1a1a1a;background:#fff;color:#1a1a1a;border-radius:0;resize:vertical}
+input[type=number]{width:90px;font-size:16px;padding:6px 8px;border:1px solid #1a1a1a;background:#fff;border-radius:0}
+.row{margin:14px 0}
+button{font-family:inherit;font-size:15px;padding:9px 16px;margin:0 8px 8px 0;border:1px solid #1a1a1a;background:#fff;color:#1a1a1a;cursor:pointer;border-radius:0}
+button:hover{background:#f0ece3}
+button.primary{background:#c41e3a;border-color:#c41e3a;color:#fff}
+button.primary:hover{background:#a5162f}
+button:disabled{opacity:.4;cursor:default}
+.err{background:#fdecee;border-left:4px solid #c41e3a;padding:8px 12px;font-size:14px;color:#7a1224;margin:10px 0}
+.hide{display:none}
+/* === RESULT === */
+.panel{border-top:2px solid #1a1a1a;padding-top:10px;margin-bottom:22px}
+.big{font-size:44px;line-height:1.1;color:#c41e3a;font-weight:700}
+.big small{font-size:18px;color:#1a1a1a;font-weight:500;margin-left:6px}
+.muted{color:#555;font-size:14px}
+.order span{display:inline-block;margin:2px 8px 2px 0;font-family:Menlo,Consolas,monospace;font-size:13px;padding:2px 6px;border:1px solid #d9d4c8;background:#fff}
+.order span.sel{border-color:#c41e3a;color:#c41e3a}
+/* === GANTT === */
+.gantt{position:relative;margin-left:54px;margin-top:6px}
+.g-row{position:relative;height:34px}
+.g-lab{position:absolute;left:-54px;top:6px;width:46px;text-align:right;font-family:Menlo,Consolas,monospace;font-size:13px;color:#555}
+.g-bar{position:absolute;top:8px;height:18px;border-radius:9px;background:#e4dfd2;-webkit-transition:background .3s,opacity .3s;transition:background .3s,opacity .3s}
+.g-bar.sel{background:#c41e3a}
+.g-bar.skip{background:#fff;border:2px solid #9a958a;opacity:.85}
+.g-bar.cur{-webkit-box-shadow:0 0 0 4px rgba(196,30,58,.25);box-shadow:0 0 0 4px rgba(196,30,58,.25)}
+.g-bar.skip.cur{-webkit-box-shadow:0 0 0 4px rgba(26,26,26,.2);box-shadow:0 0 0 4px rgba(26,26,26,.2)}
+.g-tick{position:absolute;top:0;bottom:0;width:1px;background:#d9d4c8}
+.g-axis{position:relative;height:24px;margin-left:54px;font-family:'Cormorant Garamond',serif;font-style:italic;font-size:16px;color:#555}
+.g-axis span{position:absolute;top:2px;margin-left:-22px;width:44px;text-align:center}
+.legend{font-size:13px;color:#555;margin:6px 0 0 54px}
+.legend i{display:inline-block;width:22px;height:10px;border-radius:5px;vertical-align:middle;margin:0 4px 0 12px}
+/* === LOG === */
+.log{max-height:230px;overflow:auto;border:1px solid #d9d4c8;background:#fff;padding:6px 12px}
+.log div{padding:3px 0;font-size:14px;border-bottom:1px dotted #d9d4c8}
+.log div.last{font-weight:700}
+.log b.ok{color:#c41e3a}
+.log b.no{color:#777}
+.foot{margin-top:30px;border-top:1px solid #1a1a1a;padding-top:10px;color:#555;font-size:13px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="rule"></div>
+  <div class="kick">Algorithms Project · No. 06</div>
+  <h1>手術室時段最大不重疊排程器</h1>
+  <div class="sub">貪婪演算法逐步示範。這是展示用的網頁版，主要實作是 Python 的 <code>scheduler.py</code>。</div>
+
+  <div class="col left">
+    <label for="data">手術申請（每行一筆）</label>
+    <p class="hint">格式：編號,開始,結束（24 小時制 HH:MM）。已載入範例，可直接按「下一步」。</p>
+    <textarea id="data" spellcheck="false"></textarea>
+    <div class="row">
+      <label for="buf" style="display:inline">緩衝（分鐘）</label>
+      <input type="number" id="buf" value="0" min="0" step="5">
+      <span class="muted">&nbsp;每場結束後的清潔整備時間</span>
+    </div>
+    <div id="errbox" class="err hide"></div>
+    <div class="row">
+      <button id="next" class="primary">下一步</button>
+      <button id="all">全部執行</button>
+      <button id="reset">重來</button>
+      <button id="demo">載入範例</button>
+    </div>
+  </div>
+
+  <div class="col right">
+    <div class="panel">
+      <div id="result" class="big"></div>
+      <div id="progress" class="muted"></div>
+    </div>
+    <div class="panel">
+      <div class="muted" style="margin-bottom:4px">① 依結束時間排序（自行實作的合併排序）</div>
+      <div id="order" class="order"></div>
+    </div>
+    <div class="panel">
+      <div class="muted">② 圖表由上到下就是排序後的檢查順序：開始時間 ≥ 手術室可用時刻 → 選取，否則略過</div>
+      <div id="gantt" class="gantt"></div>
+      <div id="axis" class="g-axis"></div>
+      <div class="legend"><i style="background:#c41e3a"></i>選取<i style="background:#fff;border:2px solid #9a958a"></i>略過<i style="background:#e4dfd2"></i>尚未檢查</div>
+    </div>
+    <div class="panel">
+      <div class="muted" style="margin-bottom:4px">過程紀錄</div>
+      <div id="log" class="log"></div>
+    </div>
+  </div>
+
+  <div class="foot">時段為半開區間 [開始, 結束)：前一場結束的那一刻，下一場可以接著開始。時間複雜度 Θ(n log n)，額外空間 Θ(n)。</div>
+</div>
+
+<script>
+/* === CORE: 與 scheduler.py 逐行對應的 JavaScript 移植（展示用）=== */
+var OR = (function () {
+  function fmt(m) {
+    var h = Math.floor(m / 60), mm = m % 60;
+    return (h < 10 ? "0" : "") + h + ":" + (mm < 10 ? "0" : "") + mm;
+  }
+
+  function parseTime(text) {
+    var p = String(text).trim().split(":");
+    if (p.length !== 2 || !/^\d+$/.test(p[0].trim()) || !/^\d+$/.test(p[1].trim())) {
+      throw new Error("時間格式錯誤：" + text);
+    }
+    var h = parseInt(p[0], 10), m = parseInt(p[1], 10);
+    if (!(m >= 0 && m < 60 && ((h >= 0 && h < 24) || (h === 24 && m === 0)))) {
+      throw new Error("時間格式錯誤：" + text);
+    }
+    return h * 60 + m;
+  }
+
+  // 解析 CSV 文字；回傳 {items, errors}。errors 為所有錯誤列（不會中途停止）。
+  function parseLines(text) {
+    var lines = String(text).split(/\r?\n/), items = [], errors = [];
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].replace(/，/g, ",").replace(/：/g, ":").replace(/\t/g, ",");
+      if (line.trim() === "") continue;
+      // 網頁版額外寬容：沒有逗號時，用空白分隔也可以（例：S01 08:00 10:00）
+      var row = line.indexOf(",") >= 0 ? line.split(",") : line.trim().split(/\s+/);
+      if (i === 0 && row[0].trim().toLowerCase() === "id") continue;
+      if (row.length !== 3) { errors.push("第 " + (i + 1) + " 列需有 3 欄（編號,開始,結束）"); continue; }
+      try {
+        var s = parseTime(row[1]), e = parseTime(row[2]);
+        if (e === 0 && s > 0) e = 24 * 60; // 結束寫 00:00 視為當天 24:00（同 scheduler.parse_end）
+        var it = { sid: row[0].trim(), start: s, end: e };
+        if (e <= s) { errors.push("第 " + (i + 1) + " 列（" + it.sid + "）：結束時間必須晚於開始時間"); continue; }
+        items.push(it);
+      } catch (err) {
+        errors.push("第 " + (i + 1) + " 列：" + err.message);
+      }
+    }
+    return { items: items, errors: errors };
+  }
+
+  function validate(items) {
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].end <= items[i].start) throw new Error(items[i].sid + ": 結束時間必須晚於開始時間");
+    }
+  }
+
+  // 比較 (end, start) 字典序：a <= b
+  function le(a, b) { return a.end < b.end || (a.end === b.end && a.start <= b.start); }
+
+  // 穩定的 top-down merge sort（與 scheduler.merge_sort 相同），回傳新陣列
+  function mergeSort(items) {
+    var a = items.slice(), buf = a.slice();
+    function sort(lo, hi) {
+      if (hi - lo < 2) return;
+      var mid = Math.floor((lo + hi) / 2);
+      sort(lo, mid);
+      sort(mid, hi);
+      for (var t = lo; t < hi; t++) buf[t] = a[t];
+      var i = lo, j = mid;
+      for (var k = lo; k < hi; k++) {
+        if (i < mid && (j >= hi || le(buf[i], buf[j]))) { a[k] = buf[i]; i++; }
+        else { a[k] = buf[j]; j++; }
+      }
+    }
+    sort(0, a.length);
+    return a;
+  }
+
+  // 貪婪掃描；steps 記錄每一步，供畫面逐步顯示
+  function scan(ordered, buffer) {
+    var chosen = [], steps = [], freeAt = null;
+    for (var i = 0; i < ordered.length; i++) {
+      var s = ordered[i];
+      var ok = freeAt === null || s.start >= freeAt;
+      steps.push({ item: s, freeAt: freeAt, ok: ok });
+      if (ok) { chosen.push(s); freeAt = s.end + buffer; }
+    }
+    return { chosen: chosen, steps: steps };
+  }
+
+  function schedule(items, buffer) {
+    buffer = buffer || 0;
+    if (buffer < 0) throw new Error("buffer 不可為負");
+    validate(items);
+    var ordered = mergeSort(items);
+    var r = scan(ordered, buffer);
+    return { ordered: ordered, steps: r.steps, chosen: r.chosen };
+  }
+
+  var DEMO = "id,start,end\nS01,08:00,10:00\nS02,08:30,09:30\nS03,09:30,11:00\nS04,10:00,12:00\nS05,11:00,11:30\n" +
+             "S06,11:30,13:30\nS07,12:00,13:00\nS08,13:00,15:00\nS09,14:00,16:00\nS10,15:00,17:00";
+
+  return { fmt: fmt, parseTime: parseTime, parseLines: parseLines, mergeSort: mergeSort, scan: scan,
+           schedule: schedule, DEMO: DEMO };
+})();
+if (typeof module !== "undefined" && module.exports) { module.exports = OR; }
+
+</script>
+<script>
+/* === UI === */
+(function () {
+  function $(id) { return document.getElementById(id); }
+  var data = $("data"), buf = $("buf"), errbox = $("errbox");
+  var state = { items: [], result: null, shown: 0 };
+
+  function recompute() {
+    var p = OR.parseLines(data.value), b = parseInt(buf.value, 10);
+    var errs = p.errors.slice();
+    if (isNaN(b) || b < 0) { errs.push("緩衝必須是 0 以上的整數"); b = 0; }
+    if (p.items.length === 0 && errs.length === 0) errs.push("沒有任何手術資料");
+    state.items = p.items; state.shown = 0; state.result = null;
+    if (errs.length) {
+      errbox.className = "err";
+      errbox.innerHTML = "輸入有問題：<br>" + errs.slice(0, 6).join("<br>") + (errs.length > 6 ? "<br>…還有 " + (errs.length - 6) + " 項" : "");
+      state.items = [];
+    } else {
+      errbox.className = "err hide";
+      state.result = OR.schedule(p.items, b);
+    }
+    render();
+  }
+
+  function idx(arr, x) { for (var i = 0; i < arr.length; i++) if (arr[i] === x) return i; return -1; }
+
+  function render() {
+    var r = state.result, items = state.items;
+    var ge = $("gantt"), ax = $("axis");
+    $("next").disabled = $("all").disabled = !r || state.shown >= r.steps.length;
+    if (!r) {
+      $("result").innerHTML = "—"; $("progress").innerHTML = "請修正左邊的輸入";
+      $("order").innerHTML = ""; ge.innerHTML = ""; ax.innerHTML = ""; $("log").innerHTML = "";
+      return;
+    }
+    var n = r.steps.length, shown = state.shown;
+    // 結果
+    if (shown >= n) {
+      $("result").innerHTML = r.chosen.length + "<small>場（最多）</small>";
+      $("progress").innerHTML = "已檢查完 " + n + " 筆。選取：" + r.chosen.map(function (s) { return s.sid; }).join("、");
+    } else {
+      $("result").innerHTML = "…";
+      $("progress").innerHTML = "已檢查 " + shown + " / " + n + " 筆，按「下一步」繼續";
+    }
+    // 排序
+    var selSet = [];
+    for (var i = 0; i < shown; i++) if (r.steps[i].ok) selSet.push(r.steps[i].item);
+    $("order").innerHTML = r.ordered.map(function (s) {
+      return '<span class="' + (idx(selSet, s) >= 0 ? "sel" : "") + '">' + s.sid + " (" + OR.fmt(s.end) + ")</span>";
+    }).join("");
+    // 甘特圖
+    var lo = Infinity, hi = -Infinity;
+    items.forEach(function (s) { if (s.start < lo) lo = s.start; if (s.end > hi) hi = s.end; });
+    lo = Math.floor(lo / 60) * 60; hi = Math.ceil(hi / 60) * 60;
+    var span = hi - lo, pct = function (t) { return ((t - lo) / span * 100); };
+    var maxTicks = Math.max(3, Math.floor((ge.offsetWidth || 600) / 62));
+    var step = Math.max(1, Math.ceil((span / 60) / maxTicks)); // 依寬度減少刻度
+    var html = "", axh = "";
+    for (var t = lo; t <= hi; t += 60 * step) {
+      html += '<div class="g-tick" style="left:' + pct(t) + '%"></div>';
+      axh += '<span style="left:' + pct(t) + '%">' + OR.fmt(t) + "</span>";
+    }
+    r.ordered.forEach(function (s, k) { // 甘特圖依「結束時間」排序後的順序由上到下畫，與輸入順序無關
+      var cls = "g-bar";
+      if (k >= 0 && k < shown) cls += r.steps[k].ok ? " sel" : " skip";
+      if (k >= 0 && k === shown - 1) cls += " cur";
+      html += '<div class="g-row"><div class="g-lab">' + s.sid + '</div><div class="' + cls + '" style="left:' + pct(s.start) +
+              "%;width:" + (pct(s.end) - pct(s.start)) + '%" title="' + s.sid + " [" + OR.fmt(s.start) + ", " + OR.fmt(s.end) + ')"></div></div>';
+    });
+    ge.innerHTML = html; ax.innerHTML = axh;
+    // 紀錄
+    var lg = "";
+    for (var q = 0; q < shown; q++) {
+      var st = r.steps[q], s2 = st.item;
+      var head = s2.sid + " [" + OR.fmt(s2.start) + ", " + OR.fmt(s2.end) + ") ";
+      var why = st.freeAt === null ? "尚未選任何手術，直接選取"
+        : (st.ok ? "開始 " + OR.fmt(s2.start) + " ≥ 可用時刻 " + OR.fmt(st.freeAt)
+                 : "開始 " + OR.fmt(s2.start) + " &lt; 可用時刻 " + OR.fmt(st.freeAt) + "，與前一場衝突");
+      lg += '<div class="' + (q === shown - 1 ? "last" : "") + '">' + (q + 1) + ". " + head +
+            (st.ok ? '<b class="ok">→ 選取</b>' : '<b class="no">→ 略過</b>') + '<br><span class="muted">' + why + "</span></div>";
+    }
+    var lgEl = $("log");
+    lgEl.innerHTML = lg || '<span class="muted">按「下一步」開始</span>';
+    lgEl.scrollTop = lgEl.scrollHeight;
+  }
+
+  $("next").onclick = function () { if (state.result && state.shown < state.result.steps.length) { state.shown++; render(); } };
+  $("all").onclick = function () { if (state.result) { state.shown = state.result.steps.length; render(); } };
+  $("reset").onclick = function () { state.shown = 0; render(); };
+  $("demo").onclick = function () { data.value = OR.DEMO; buf.value = 0; recompute(); };
+  data.oninput = recompute; buf.oninput = recompute;
+  document.addEventListener("keydown", function (e) {
+    if (e.target === data || e.target === buf) return;
+    if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); $("next").onclick(); }
+    else if (e.key === "ArrowLeft") { state.shown = Math.max(0, state.shown - 1); render(); }
+  });
+  data.value = OR.DEMO;
+  recompute();
+})();
+</script>
+</body>
+</html>
